@@ -1640,8 +1640,8 @@ fn offer_proxy_onramp(
         PipelineChange::AlreadyActive => {}
         PipelineChange::ManualNeeded => {
             println!(
-                "  Add `extends = \"rtk:proxy\"` to [pipeline] in your pipeline.toml — \
-                 without it the daemon forwards unchanged."
+                "  The daemon runs your current pipeline. `extends = \"rtk:proxy\"` in it would add only \
+                 cache-breakpoint alignment, a no-op for Claude Code."
             );
         }
     }

@@ -799,7 +799,9 @@ fn install_catalog_pipeline(
             .and_then(|origin| origin.sha);
         let outdated = entry.sha.is_some() && installed_sha != entry.sha;
         if outdated {
-            match crate::core::pipeline_cmd::install_from_init(source, scope.install_dir())? {
+            match crate::core::pipeline_cmd::install_from_init(source, scope.install_dir())
+                .map_err(|e| not_installed(entry, scope, &e))?
+            {
                 Added::Live | Added::Kept => {}
                 Added::Code(_) => anyhow::bail!("pipeline {} was not updated", entry.name),
             }
@@ -809,13 +811,29 @@ fn install_catalog_pipeline(
         turn_off(&others, entries, scope)?;
         return Ok(0);
     }
-    match crate::core::pipeline_cmd::install_from_init(source, scope.install_dir())? {
+    match crate::core::pipeline_cmd::install_from_init(source, scope.install_dir())
+        .map_err(|e| not_installed(entry, scope, &e))?
+    {
         Added::Live | Added::Kept => {
             turn_off(&others, entries, scope)?;
             Ok(0)
         }
         Added::Code(_) => anyhow::bail!("pipeline {} was not installed", entry.name),
     }
+}
+
+#[cfg(feature = "engine")]
+fn not_installed(
+    entry: &crate::core::pipeline_catalog::Entry,
+    scope: PipelineScope,
+    e: &anyhow::Error,
+) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{} could not be installed ({}); run `{}` again to retry",
+        entry.name,
+        e.root_cause(),
+        scope.init()
+    )
 }
 
 #[cfg(feature = "engine")]

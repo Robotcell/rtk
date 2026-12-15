@@ -238,6 +238,57 @@ fn a_yes_says_the_download_started_and_a_failed_one_changes_nothing() {
     assert!(left.is_empty(), "nothing left behind: {left:?}");
 }
 
+#[test]
+fn with_a_pipeline_of_their_own_the_daemon_step_says_the_daemon_runs_it() {
+    let home = common::tempdir();
+    let bin = home.path().join("bin");
+    std::fs::create_dir(&bin).expect("create test bin");
+    let marker = home.path().join("daemon-executed");
+    let proxy = bin.join("rtk-proxy");
+    std::fs::write(&proxy, "#!/bin/sh\nexit 99\n").expect("write daemon stub");
+    std::fs::set_permissions(&proxy, std::fs::Permissions::from_mode(0o755))
+        .expect("make daemon stub executable");
+    let config = home.path().join(".config/rtk");
+    let mine = config.join("pipelines/mine.toml");
+    std::fs::create_dir_all(mine.parent().expect("pipelines dir")).expect("pipelines dir");
+    let text = "schema_version = 1\n\n[pipeline]\nname = \"mine\"\n";
+    std::fs::write(&mine, text).expect("write the user's pipeline");
+
+    let mut master_fd = -1;
+    let mut slave_fd = -1;
+    // SAFETY: openpty receives valid output pointers and null optional settings.
+    #[allow(unsafe_code)]
+    let opened = unsafe {
+        libc::openpty(
+            &mut master_fd,
+            &mut slave_fd,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(opened, 0, "openpty: {}", std::io::Error::last_os_error());
+    // SAFETY: a successful openpty returned two distinct, newly owned descriptors.
+    #[allow(unsafe_code)]
+    let (mut master, slave) =
+        unsafe { (File::from_raw_fd(master_fd), File::from_raw_fd(slave_fd)) };
+    master.write_all(b"y\ny\n3\n\x04").expect("queue answers");
+    let output = init(home.path(), &bin, &marker)
+        .env("RTK_CONFIG_DIR", &config)
+        .stdin(Stdio::from(slave))
+        .output()
+        .expect("run interactive init");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains("The daemon runs your current pipeline"),
+        "{stdout}\n{stderr}"
+    );
+    assert!(!stdout.contains("forwards unchanged"), "{stdout}");
+    assert_eq!(std::fs::read_to_string(&mine).expect("read pipeline"), text);
+    assert!(!config.join("pipeline.toml").exists(), "{stdout}");
+}
+
 fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     std::fs::read_dir(dir)
         .map(|entries| {

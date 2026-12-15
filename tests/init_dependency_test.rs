@@ -709,6 +709,41 @@ fn an_edited_recipe_is_kept_when_the_catalog_moves_to_a_new_commit() {
 }
 
 #[test]
+fn a_catalog_pipeline_that_cannot_be_downloaded_says_why_and_how_to_retry() {
+    let lab = Lab::new(41993);
+    let sha = "c".repeat(40);
+    lab.publish(&sha, &pipeline_text(lab.port, "first", "v1"));
+    std::fs::remove_file(lab.path().join("at").join(&sha)).expect("make the commit unreachable");
+
+    let out = lab.init().output().expect("run rtk");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("deptest could not be installed ("), "{text}");
+    assert!(text.contains("run `rtk init -g` again to retry"), "{text}");
+    assert!(!text.contains("is this an rtk pipeline repo"), "{text}");
+    assert!(!lab.dependency().exists(), "{text}");
+    assert!(!holds_file(lab.path(), "deptest.toml"), "{text}");
+}
+
+fn holds_file(dir: &Path, name: &str) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                holds_file(&path, name)
+            } else {
+                entry.file_name() == name
+            }
+        })
+}
+
+#[test]
 fn a_catalog_copy_installed_before_the_ledger_kept_its_content_is_updated() {
     let lab = Lab::new(41992);
     let out = lab.init().output().expect("run rtk");
